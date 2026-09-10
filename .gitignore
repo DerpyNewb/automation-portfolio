@@ -1,0 +1,23 @@
+# credentials and secrets
+.env
+*.env
+.dev.vars
+credentials.json
+*-credentials.*
+*secret*
+
+# raw platform exports before scrubbing (rename to *.sanitized.json to commit)
+*.raw.json
+exports-raw/
+
+# real application data
+*.xlsx
+*.csv
+!sample-*.csv
+
+# self-hosted n8n runtime
+n8n-data/
+node_modules/
+
+# working notes, not part of the published portfolio
+HANDOFF.md

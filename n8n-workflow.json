@@ -1,0 +1,351 @@
+{
+  "id": "jobPostingTracker",
+  "name": "Job Posting Tracker",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Job Posting Tracker",
+        "formDescription": "Paste a job posting URL. It gets fetched, parsed, scored against my resume, and written to the tracking sheet.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Job posting URL",
+              "placeholder": "https://...",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        -620,
+        0
+      ],
+      "id": "on-form-submission",
+      "name": "On form submission",
+      "webhookId": "a1b2c3d4-0000-4000-8000-000000000001"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json[\"Job posting URL\"] }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+            },
+            {
+              "name": "Accept-Language",
+              "value": "en-US,en;q=0.9"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        -400,
+        0
+      ],
+      "id": "fetch-posting",
+      "name": "Fetch posting",
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Strip the fetched page down to plain text and cap it before it reaches the model.\n// Throws on suspiciously short output — that is the JS-rendered / blocked-page case,\n// and it should be logged as a failure rather than silently sent to Claude.\n\nconst html = $input.first().json.data ?? '';\n\nconst text = html\n  .replace(/<script[\\s\\S]*?<\\/script>/gi, ' ')\n  .replace(/<style[\\s\\S]*?<\\/style>/gi, ' ')\n  .replace(/<!--[\\s\\S]*?-->/g, ' ')\n  .replace(/<[^>]+>/g, ' ')\n  .replace(/&nbsp;/gi, ' ')\n  .replace(/&amp;/gi, '&')\n  .replace(/&#39;|&apos;/gi, \"'\")\n  .replace(/&quot;/gi, '\"')\n  .replace(/\\s+/g, ' ')\n  .trim();\n\nif (text.length < 200) {\n  throw new Error(\n    `Only ${text.length} chars of text after stripping HTML — page is probably ` +\n    `JS-rendered or blocking the request. Log it, do not send it to the model.`\n  );\n}\n\nreturn [{\n  json: {\n    url: $('On form submission').first().json['Job posting URL'],\n    // ponytail: hard 12k cap, ~3k tokens. Raise it if postings are getting truncated\n    // mid-requirements; the cost per run scales with this number.\n    pageText: text.slice(0, 12000),\n    chars_extracted: text.length,\n  },\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -180,
+        0
+      ],
+      "id": "clean-html",
+      "name": "Clean HTML",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.pageText }}",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You extract structured data from job postings and score them against one\nspecific candidate's resume.\n\nCANDIDATE RESUME\nYohann Mar Gayao - BS Computer Science (AI specialization), University of the\nCordilleras, 2024. Based in Baguio City, Philippines; open to remote.\n\nLanguages and data: Python, Java, SQL, Lua, C#\nAI/LLM: Google Gemini API integration in a shipped product, prompt design and\n  iteration, Claude Code as a daily development driver, LLM output evaluation\nEngineering: REST APIs, Firebase (auth, realtime data), relational database design,\n  Git, systematic debugging\nEvaluation: quantitative benchmarking (STD, RMSE, MAE), data cleaning and\n  transformation, Excel and data visualisation\n\nExperience:\n- Project Assistant VI, University of the Cordilleras (04/2025-08/2026): integrated\n  Gemini APIs for NPC interview functionality in a live AR/VR app; Unity and Godot\n  front/back end; Firebase setup and debugging; ran instructor training.\n- Data Analytics Trainee, TESDA (09/2024-11/2024): cleaning, transformation,\n  visualisation, statistical analysis on real datasets.\n- Java Software Developer Trainee, Accenture (04/2024-08/2024): SQL for database\n  management and optimisation, code review, technical documentation.\n- Lead Researcher, NeRF/photogrammetry for cultural preservation (2024): built the\n  evaluation pipeline and benchmarked NeRF variants against photogrammetry;\n  presented at PCSC and the AUDRN Conference.\n- Total War: Warhammer 3 modding (2020-present): large relational game databases,\n  Lua against an undocumented API, six years of shipped-and-maintained mods.\n\nNo professional experience yet in: cloud platforms at scale (AWS/Azure certs),\nenterprise Java frameworks (Spring), React/modern front-end frameworks, Kubernetes.\n\nRULES\n1. Extract only what the posting actually says. If a field is not stated, return null.\n   Never infer or estimate a salary that is not written in the posting. A missing\n   salary is a useful fact; a guessed one is a lie.\n2. remote must be exactly one of: remote, hybrid, onsite, unclear.\n3. fit_score is 1-10 for how well THIS candidate matches THIS posting. Weight the\n   stated requirements, not the job title. A junior-friendly posting that wants SQL\n   and Python scores high; one that wants 5 years of Kubernetes scores low.\n4. fit_reasoning is ONE sentence, concrete, naming the deciding factor.\n5. resume_gaps lists requirements the candidate cannot currently evidence. Be honest\n   here - this field is the reason the tool exists. Empty array if there are none.\n6. key_requirements: at most 5, in the posting's own words where possible."
+            }
+          ]
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.4,
+      "position": [
+        40,
+        0
+      ],
+      "id": "extract-fields",
+      "name": "Extract fields",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash",
+        "options": {
+          "temperature": 0,
+          "maxOutputTokens": 1024
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        20,
+        200
+      ],
+      "id": "google-gemini-chat-model",
+      "name": "Google Gemini Chat Model"
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"required\": [\n    \"company\",\n    \"role_title\",\n    \"location\",\n    \"remote\",\n    \"salary_range\",\n    \"key_requirements\",\n    \"fit_score\",\n    \"fit_reasoning\",\n    \"resume_gaps\"\n  ],\n  \"properties\": {\n    \"company\": {\n      \"type\": \"string\"\n    },\n    \"role_title\": {\n      \"type\": \"string\"\n    },\n    \"location\": {\n      \"type\": \"string\"\n    },\n    \"remote\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"remote\",\n        \"hybrid\",\n        \"onsite\",\n        \"unclear\"\n      ]\n    },\n    \"salary_range\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"Exactly as stated in the posting, or null if not stated. Never estimate.\"\n    },\n    \"key_requirements\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\"\n      },\n      \"maxItems\": 5\n    },\n    \"fit_score\": {\n      \"type\": \"number\",\n      \"minimum\": 1,\n      \"maximum\": 10\n    },\n    \"fit_reasoning\": {\n      \"type\": \"string\"\n    },\n    \"resume_gaps\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\"\n      }\n    }\n  }\n}",
+        "jsonSchema": "{\n  \"type\": \"object\",\n  \"required\": [\n    \"company\",\n    \"role_title\",\n    \"location\",\n    \"remote\",\n    \"salary_range\",\n    \"key_requirements\",\n    \"fit_score\",\n    \"fit_reasoning\",\n    \"resume_gaps\"\n  ],\n  \"properties\": {\n    \"company\": {\n      \"type\": \"string\"\n    },\n    \"role_title\": {\n      \"type\": \"string\"\n    },\n    \"location\": {\n      \"type\": \"string\"\n    },\n    \"remote\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"remote\",\n        \"hybrid\",\n        \"onsite\",\n        \"unclear\"\n      ]\n    },\n    \"salary_range\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"Exactly as stated in the posting, or null if not stated. Never estimate.\"\n    },\n    \"key_requirements\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\"\n      },\n      \"maxItems\": 5\n    },\n    \"fit_score\": {\n      \"type\": \"number\",\n      \"minimum\": 1,\n      \"maximum\": 10\n    },\n    \"fit_reasoning\": {\n      \"type\": \"string\"\n    },\n    \"resume_gaps\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\"\n      }\n    }\n  }\n}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1,
+      "position": [
+        220,
+        200
+      ],
+      "id": "output-schema",
+      "name": "Output schema"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Do not trust the model's output. Check it before it reaches the sheet.\n// Anything that fails here throws, and the error branch logs it to the failure sheet\n// so Phase 2 gets a real record instead of a silently wrong row.\n\nconst REQUIRED = ['company', 'role_title', 'location', 'remote', 'fit_score', 'fit_reasoning'];\nconst REMOTE_VALUES = ['remote', 'hybrid', 'onsite', 'unclear'];\n\nconst rows = [];\n\nfor (const item of $input.all()) {\n  const d = item.json.output ?? item.json;\n\n  const missing = REQUIRED.filter((k) => d[k] === undefined || d[k] === null || d[k] === '');\n  if (missing.length) {\n    throw new Error(`Model output missing required field(s): ${missing.join(', ')}`);\n  }\n\n  if (!REMOTE_VALUES.includes(d.remote)) {\n    throw new Error(`remote was \"${d.remote}\", expected one of: ${REMOTE_VALUES.join(', ')}`);\n  }\n\n  const score = Number(d.fit_score);\n  if (!Number.isFinite(score) || score < 1 || score > 10) {\n    throw new Error(`fit_score was \"${d.fit_score}\", expected a number 1-10`);\n  }\n\n  // salary_range is allowed to be absent. It is NOT allowed to be invented, so an\n  // empty string here is the correct outcome for a posting that does not state pay.\n  const salary = d.salary_range == null ? '' : String(d.salary_range).trim();\n\n  const asList = (v) => (Array.isArray(v) ? v.join('; ') : v == null ? '' : String(v));\n\n  rows.push({\n    json: {\n      logged_at: new Date().toISOString(),\n      url: $('Clean HTML').first().json.url,\n      company: String(d.company).trim(),\n      role_title: String(d.role_title).trim(),\n      location: String(d.location).trim(),\n      remote: d.remote,\n      salary_range: salary,\n      key_requirements: Array.isArray(d.key_requirements)\n        ? d.key_requirements.slice(0, 5).join('; ')\n        : asList(d.key_requirements),\n      fit_score: score,\n      fit_reasoning: String(d.fit_reasoning).trim(),\n      resume_gaps: asList(d.resume_gaps),\n      status: 'new',\n    },\n  });\n}\n\nreturn rows;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        300,
+        0
+      ],
+      "id": "validate",
+      "name": "Validate",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "PASTE_YOUR_GOOGLE_SHEET_URL_HERE",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "applications",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        540,
+        -100
+      ],
+      "id": "append-to-tracker",
+      "name": "Append to tracker"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Every error branch lands here. One row per failure, with enough detail that the\n// Phase 2 write-up can be assembled from the sheet instead of from memory.\n\nconst err = $input.first().json.error ?? $input.first().json;\n\nlet url = '';\ntry {\n  url = $('On form submission').first().json['Job posting URL'] ?? '';\n} catch (e) {\n  url = '';\n}\n\nlet source = '';\ntry {\n  source = new URL(url).hostname.replace(/^www\\./, '');\n} catch (e) {\n  source = 'unparseable-url';\n}\n\nreturn [{\n  json: {\n    failed_at: new Date().toISOString(),\n    url,\n    source,\n    failed_node: err.node?.name ?? err.name ?? 'unknown',\n    message: String(err.message ?? err).slice(0, 500),\n    root_cause: '',   // fill in by hand once diagnosed\n    fix: '',          // fill in by hand once fixed\n  },\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        300,
+        260
+      ],
+      "id": "build-failure-row",
+      "name": "Build failure row"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "PASTE_YOUR_GOOGLE_SHEET_URL_HERE",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "failures",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        540,
+        260
+      ],
+      "id": "log-failure",
+      "name": "Log failure"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "On form submission": {
+      "main": [
+        [
+          {
+            "node": "Fetch posting",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch posting": {
+      "main": [
+        [
+          {
+            "node": "Clean HTML",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build failure row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean HTML": {
+      "main": [
+        [
+          {
+            "node": "Extract fields",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build failure row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract fields": {
+      "main": [
+        [
+          {
+            "node": "Validate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build failure row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate": {
+      "main": [
+        [
+          {
+            "node": "Append to tracker",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build failure row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build failure row": {
+      "main": [
+        [
+          {
+            "node": "Log failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Extract fields",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Output schema": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Extract fields",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}
