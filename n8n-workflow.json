@@ -20,7 +20,7 @@
       "type": "n8n-nodes-base.formTrigger",
       "typeVersion": 2.2,
       "position": [
-        -620,
+        -1060,
         0
       ],
       "id": "on-form-submission",
@@ -29,7 +29,86 @@
     },
     {
       "parameters": {
-        "url": "={{ $json[\"Job posting URL\"] }}",
+        "url": "https://freehire.me/api/v1/jobs/find",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "url",
+              "value": "={{ $json[\"Job posting URL\"] }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "look-up-on-freehire",
+      "name": "Look up on freehire",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        -840,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "has-freehire-slug",
+              "leftValue": "={{ $json.data?.public_slug ?? '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "on-freehire",
+      "name": "On freehire?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -620,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://freehire.me/api/v1/jobs/{{ $json.data.public_slug }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "fetch-from-freehire",
+      "name": "Fetch from freehire",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        -400,
+        -120
+      ],
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "url": "={{ $('On form submission').first().json[\"Job posting URL\"] }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -56,7 +135,7 @@
       "typeVersion": 4.1,
       "position": [
         -400,
-        0
+        100
       ],
       "id": "fetch-posting",
       "name": "Fetch posting",
@@ -67,7 +146,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Strip the fetched page down to plain text and cap it before it reaches the model.\n// Throws on suspiciously short output — that is the JS-rendered / blocked-page case,\n// and it should be logged as a failure rather than silently sent to Claude.\n\nconst html = $input.first().json.data ?? '';\n\nconst text = html\n  .replace(/<script[\\s\\S]*?<\\/script>/gi, ' ')\n  .replace(/<style[\\s\\S]*?<\\/style>/gi, ' ')\n  .replace(/<!--[\\s\\S]*?-->/g, ' ')\n  .replace(/<[^>]+>/g, ' ')\n  .replace(/&nbsp;/gi, ' ')\n  .replace(/&amp;/gi, '&')\n  .replace(/&#39;|&apos;/gi, \"'\")\n  .replace(/&quot;/gi, '\"')\n  .replace(/\\s+/g, ' ')\n  .trim();\n\nif (text.length < 200) {\n  throw new Error(\n    `Only ${text.length} chars of text after stripping HTML — page is probably ` +\n    `JS-rendered or blocking the request. Log it, do not send it to the model.`\n  );\n}\n\nreturn [{\n  json: {\n    url: $('On form submission').first().json['Job posting URL'],\n    // ponytail: hard 12k cap, ~3k tokens. Raise it if postings are getting truncated\n    // mid-requirements; the cost per run scales with this number.\n    pageText: text.slice(0, 12000),\n    chars_extracted: text.length,\n  },\n}];\n"
+        "jsCode": "// Strip the fetched page down to plain text and cap it before it reaches the model.\n// Throws on suspiciously short output — that is the JS-rendered / blocked-page case,\n// and it should be logged as a failure rather than silently sent to Claude.\n\n// Fetch posting hands over the raw page as a string. Fetch from freehire hands over\n// a job record instead: the description is HTML, but the title, company and location\n// the page would have shown sit in their own fields, so put them back in front.\nconst d = $input.first().json.data ?? '';\nconst fromFreehire = typeof d !== 'string';\nconst html = fromFreehire\n  ? `${d.title} at ${d.company}. Location: ${d.location ?? 'not stated'}. ` +\n    `Work mode: ${d.work_mode ?? 'not stated'}. ${d.description ?? ''}`\n  : d;\n\nconst text = html\n  .replace(/<script[\\s\\S]*?<\\/script>/gi, ' ')\n  .replace(/<style[\\s\\S]*?<\\/style>/gi, ' ')\n  .replace(/<!--[\\s\\S]*?-->/g, ' ')\n  .replace(/<[^>]+>/g, ' ')\n  .replace(/&nbsp;/gi, ' ')\n  .replace(/&amp;/gi, '&')\n  .replace(/&#39;|&apos;/gi, \"'\")\n  .replace(/&quot;/gi, '\"')\n  .replace(/\\s+/g, ' ')\n  .trim();\n\nif (text.length < 200) {\n  throw new Error(\n    `Only ${text.length} chars of text after stripping HTML — page is probably ` +\n    `JS-rendered or blocking the request. Log it, do not send it to the model.`\n  );\n}\n\nreturn [{\n  json: {\n    url: $('On form submission').first().json['Job posting URL'],\n    // ponytail: hard 12k cap, ~3k tokens. Raise it if postings are getting truncated\n    // mid-requirements; the cost per run scales with this number.\n    pageText: text.slice(0, 12000),\n    chars_extracted: text.length,\n    text_source: fromFreehire ? 'freehire' : 'scrape',\n  },\n}];\n"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -136,7 +215,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Do not trust the model's output. Check it before it reaches the sheet.\n// Anything that fails here throws, and the error branch logs it to the failure sheet\n// so Phase 2 gets a real record instead of a silently wrong row.\n\nconst REQUIRED = ['company', 'role_title', 'location', 'remote', 'fit_score', 'fit_reasoning'];\nconst REMOTE_VALUES = ['remote', 'hybrid', 'onsite', 'unclear'];\n\nconst rows = [];\n\nfor (const item of $input.all()) {\n  const d = item.json.output ?? item.json;\n\n  const missing = REQUIRED.filter((k) => d[k] === undefined || d[k] === null || d[k] === '');\n  if (missing.length) {\n    throw new Error(`Model output missing required field(s): ${missing.join(', ')}`);\n  }\n\n  if (!REMOTE_VALUES.includes(d.remote)) {\n    throw new Error(`remote was \"${d.remote}\", expected one of: ${REMOTE_VALUES.join(', ')}`);\n  }\n\n  const score = Number(d.fit_score);\n  if (!Number.isFinite(score) || score < 1 || score > 10) {\n    throw new Error(`fit_score was \"${d.fit_score}\", expected a number 1-10`);\n  }\n\n  // salary_range is allowed to be absent. It is NOT allowed to be invented, so an\n  // empty string here is the correct outcome for a posting that does not state pay.\n  const salary = d.salary_range == null ? '' : String(d.salary_range).trim();\n\n  const asList = (v) => (Array.isArray(v) ? v.join('; ') : v == null ? '' : String(v));\n\n  rows.push({\n    json: {\n      logged_at: new Date().toISOString(),\n      url: $('Clean HTML').first().json.url,\n      company: String(d.company).trim(),\n      role_title: String(d.role_title).trim(),\n      location: String(d.location).trim(),\n      remote: d.remote,\n      salary_range: salary,\n      key_requirements: Array.isArray(d.key_requirements)\n        ? d.key_requirements.slice(0, 5).join('; ')\n        : asList(d.key_requirements),\n      fit_score: score,\n      fit_reasoning: String(d.fit_reasoning).trim(),\n      resume_gaps: asList(d.resume_gaps),\n      status: 'new',\n    },\n  });\n}\n\nreturn rows;\n"
+        "jsCode": "// Do not trust the model's output. Check it before it reaches the sheet.\n// Anything that fails here throws, and the error branch logs it to the failure sheet\n// so Phase 2 gets a real record instead of a silently wrong row.\n\nconst REQUIRED = ['company', 'role_title', 'location', 'remote', 'fit_score', 'fit_reasoning'];\nconst REMOTE_VALUES = ['remote', 'hybrid', 'onsite', 'unclear'];\n\nconst rows = [];\n\nfor (const item of $input.all()) {\n  const d = item.json.output ?? item.json;\n\n  const missing = REQUIRED.filter((k) => d[k] === undefined || d[k] === null || d[k] === '');\n  if (missing.length) {\n    throw new Error(`Model output missing required field(s): ${missing.join(', ')}`);\n  }\n\n  if (!REMOTE_VALUES.includes(d.remote)) {\n    throw new Error(`remote was \"${d.remote}\", expected one of: ${REMOTE_VALUES.join(', ')}`);\n  }\n\n  const score = Number(d.fit_score);\n  if (!Number.isFinite(score) || score < 1 || score > 10) {\n    throw new Error(`fit_score was \"${d.fit_score}\", expected a number 1-10`);\n  }\n\n  // salary_range is allowed to be absent. It is NOT allowed to be invented, so an\n  // empty string here is the correct outcome for a posting that does not state pay.\n  const salary = d.salary_range == null ? '' : String(d.salary_range).trim();\n\n  const asList = (v) => (Array.isArray(v) ? v.join('; ') : v == null ? '' : String(v));\n\n  rows.push({\n    json: {\n      logged_at: new Date().toISOString(),\n      url: $('Clean HTML').first().json.url,\n      company: String(d.company).trim(),\n      role_title: String(d.role_title).trim(),\n      location: String(d.location).trim(),\n      remote: d.remote,\n      salary_range: salary,\n      key_requirements: Array.isArray(d.key_requirements)\n        ? d.key_requirements.slice(0, 5).join('; ')\n        : asList(d.key_requirements),\n      fit_score: score,\n      fit_reasoning: String(d.fit_reasoning).trim(),\n      resume_gaps: asList(d.resume_gaps),\n      status: 'new',\n      text_source: $('Clean HTML').first().json.text_source,\n    },\n  });\n}\n\nreturn rows;\n"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -181,7 +260,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Every error branch lands here. One row per failure, with enough detail that the\n// Phase 2 write-up can be assembled from the sheet instead of from memory.\n\nconst err = $input.first().json.error ?? $input.first().json;\n\nlet url = '';\ntry {\n  url = $('On form submission').first().json['Job posting URL'] ?? '';\n} catch (e) {\n  url = '';\n}\n\nlet source = '';\ntry {\n  source = new URL(url).hostname.replace(/^www\\./, '');\n} catch (e) {\n  source = 'unparseable-url';\n}\n\nreturn [{\n  json: {\n    failed_at: new Date().toISOString(),\n    url,\n    source,\n    failed_node: err.node?.name ?? err.name ?? 'unknown',\n    message: String(err.message ?? err).slice(0, 500),\n    root_cause: '',   // fill in by hand once diagnosed\n    fix: '',          // fill in by hand once fixed\n  },\n}];\n"
+        "jsCode": "// Every error branch lands here. One row per failure, with enough detail that the\n// Phase 2 write-up can be assembled from the sheet instead of from memory.\n\nconst err = $input.first().json.error ?? $input.first().json;\n\nlet url = '';\ntry {\n  url = $('On form submission').first().json['Job posting URL'] ?? '';\n} catch (e) {\n  url = '';\n}\n\n// No URL global in the Code node sandbox (n8n 2.37.7), so take the host by hand.\nconst host = url.match(/^https?:\\/\\/([^/?#:]+)/i);\nconst source = host ? host[1].toLowerCase().replace(/^www\\./, '') : 'unparseable-url';\n\n// The error item never names the failing node; $prevNode is whichever error branch fired.\nreturn [{\n  json: {\n    failed_at: new Date().toISOString(),\n    url,\n    source,\n    failed_node: $prevNode?.name ?? 'unknown',\n    message: String(err.message ?? err).slice(0, 500),\n    root_cause: '',   // fill in by hand once diagnosed\n    fix: '',          // fill in by hand once fixed\n  },\n}];\n"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -230,7 +309,54 @@
       "main": [
         [
           {
+            "node": "Look up on freehire",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Look up on freehire": {
+      "main": [
+        [
+          {
+            "node": "On freehire?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "On freehire?": {
+      "main": [
+        [
+          {
+            "node": "Fetch from freehire",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "Fetch posting",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch from freehire": {
+      "main": [
+        [
+          {
+            "node": "Clean HTML",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build failure row",
             "type": "main",
             "index": 0
           }
