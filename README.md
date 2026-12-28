@@ -4,9 +4,9 @@ An n8n reference workflow for fetching a job posting, extracting fields with Gem
 validating the model's output, and appending a row to Google Sheets. Failures route
 to a separate sheet tab.
 
-Status: the workflow imports into n8n 2.37.7. Its fetch path has run inside n8n
-against live URLs; the model call and Sheets append have not run because credentials
-are not attached. Local code checks pass. Make and Zapier versions and a measured
+Status: the fetch path has run inside n8n against live URLs, and the Gemini step has
+run on made-up postings. The Google Sheets append has not run, because no Google
+account is connected. Local code checks pass. Make and Zapier versions and a measured
 platform comparison are planned, not implemented.
 
 ## Workflow
@@ -73,11 +73,21 @@ resolved by freehire, a scrape fallback, a page with too little text, a 403 and 
 unreachable freehire service. Each took its intended branch. This was a partial
 workflow execution, not a successful application-row run.
 
+On 28 December 2026, a copy of this export ran in n8n 2.49.9 on three made-up postings,
+with a Gemini credential attached and pass-through stand-ins for the two Sheets nodes:
+
+- `gemini-3.5-flash-lite` extracted two postings, and both passed **Validate**. One
+  stated a salary, which was copied exactly. The other didn't, and the field stayed empty.
+- The third page only loads with JavaScript. It became a failure row and never reached
+  the model.
+
+No row was written to a sheet.
+
 ![Earlier workflow imported into n8n](n8n-canvas-import.png)
 
 The screenshot shows the earlier ten-node workflow before the freehire lookup.
-The current export contains thirteen nodes. Import success does not establish that
-credentials, model output or Sheets mapping work in a complete run.
+The current export contains thirteen nodes. Neither the import nor the runs above
+show that the Sheets mapping works in a complete run.
 
 ## Limits
 
@@ -88,12 +98,12 @@ credentials, model output or Sheets mapping work in a complete run.
 - Extraction and fit judgments still require review. Schema validation cannot
   establish that every extracted statement is supported by the posting.
 - A failure in the final failure-log write still needs operator attention.
-- There is no evidence yet of a live model/Sheets run, sustained operation,
-  measured savings, or a Make/Zapier comparison.
+- There is no evidence yet of a real posting going all the way to a Google Sheets row,
+  sustained operation, measured savings, or a Make/Zapier comparison.
 
 ## Next steps
 
-Connect credentials and record a complete run. Then collect dated success/failure
+Connect Google Sheets and record a complete run on a real posting. Then collect dated success/failure
 counts, rejected model outputs, source-specific failures and account usage during
 real use. Build Make and Zapier versions only when ready to measure them against
 the same requirements.
