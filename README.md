@@ -44,7 +44,7 @@ Open `http://localhost:5678`, then:
    matching tab. The Sheets nodes map fields by those names.
 3. Add the Gemini API credential to **Google Gemini Chat Model** and Google Sheets
    OAuth credentials to both Sheets nodes. These are separate credentials. See
-   [SETUP-GOOGLE.md](SETUP-GOOGLE.md) for the OAuth setup and token-expiry caveat.
+   [SETUP-GOOGLE.md](SETUP-GOOGLE.md) for the Google sign-in.
 4. Replace `PASTE_YOUR_GOOGLE_SHEET_URL_HERE` in both Sheets nodes.
 5. Check the resume context in the extraction prompt before using the fit score.
 6. Execute the workflow, open its form URL, and submit a posting URL. Verify the
@@ -77,7 +77,8 @@ On 28 December 2026, a copy of this export ran in n8n 2.49.9 with Gemini and Goo
 connected. The posting was a real one on python.org, for a junior machine learning engineer:
 
 - Its row appeared in the `applications` tab. The title, salary range, remote status and
-  requirements matched the posting, and it scored 4 out of 10.
+  requirements matched the posting, and it scored 4 out of 10. A second run that afternoon
+  scored it 7.
 - A made-up page that only loads with JavaScript became a row in the `failures` tab.
 
 Earlier that day, a copy ran on four made-up postings, with a Gemini credential attached
@@ -103,7 +104,8 @@ The current export contains thirteen nodes.
 - Extraction and fit judgments still require review. Schema validation cannot
   establish that every extracted statement is supported by the posting.
 - The fit score is rough. On 28 December 2026, small changes to the resume text moved one
-  posting between 7 and 10, so read the reasoning and gaps beside it.
+  posting between 7 and 10, and the real one from 4 to 7. Read the reasoning and gaps
+  beside it.
 - A failure in the final failure-log write still needs operator attention.
 - One real posting has gone all the way to a Google Sheets row. There is no evidence yet of
   sustained operation, measured savings, or a Make/Zapier comparison.

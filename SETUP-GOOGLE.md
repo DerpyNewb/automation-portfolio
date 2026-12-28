@@ -1,130 +1,91 @@
-# Google Sheets OAuth for self-hosted n8n
+# Google Sheets sign-in for self-hosted n8n
 
-About 20 minutes. Do it once, in daylight, not as the last step of a build session.
+You do this once. It uses Google's **Personal mode**, which costs nothing, needs no public web pages,
+and has no weekly expiry. Checked on 28 December 2026 with n8n 2.49.9.
 
-> **Read this first.** Google expires refresh tokens after **7 days** while an OAuth
-> app is in *Testing* status. Leave it in Testing and your workflow silently stops
-> working every week for eight weeks — which would wreck Phase 2 and teach you
-> nothing except that OAuth is annoying. **Step 6 fixes this. Don't skip it.**
+An app in Personal mode works only for the Google account that creates it. If several people need to sign
+in, see [If one account isn't enough](#if-one-account-isnt-enough).
 
----
+## 1. Create the app in Personal mode
 
-## 1. Create a Google Cloud project
+Open <https://console.cloud.google.com/auth/overview/personal> with the account that will own the
+spreadsheet.
 
-<https://console.cloud.google.com> → project dropdown (top left) → **New Project**.
+- **Select Project:** Create a new project. Google names it `personal-mode-app`.
+- **Application type:** Web application.
+- **Name:** `n8n`.
+- **Authorized redirect URIs:** click **Add URI** and paste this, with no slash at the end:
 
-Name it something you'll recognise in a year: `n8n-job-tracker`. Create, then make
-sure it's the selected project before continuing — picking the wrong project is the
-most common way to lose half an hour here.
-
-## 2. Enable the two APIs
-
-**APIs & Services → Library**, then enable both:
-
-- **Google Sheets API** — reading and writing the rows
-- **Google Drive API** — n8n needs it to find and list your spreadsheet
-
-Enabling Sheets alone is the second most common failure. You need both.
-
-## 3. Configure the OAuth consent screen
-
-**APIs & Services → OAuth consent screen**.
-
-- **User type: External.** Internal is only available on Google Workspace accounts,
-  and a personal Gmail account can't use it. External is correct here.
-- App name: `n8n job tracker`. User support email and developer contact: your own
-  address. Everything else can stay blank.
-- **Scopes:** skip this screen. n8n requests the scopes it needs at sign-in time.
-- **Test users:** add your own Gmail address. Required while the app is in Testing.
-
-## 4. Create the OAuth client
-
-**APIs & Services → Credentials → Create Credentials → OAuth client ID**.
-
-- Application type: **Web application**
-- Name: `n8n`
-- **Authorised redirect URIs → Add URI:**
-
-  ```
+  ```text
   http://localhost:5678/rest/oauth2-credential/callback
   ```
 
-  Exactly that, for n8n on localhost. No trailing slash. `http`, not `https` —
-  Google allows plain http for localhost specifically.
+  Google accepts plain `http` only for localhost. If n8n runs somewhere else, use
+  `https://<your-n8n-url>/rest/oauth2-credential/callback`, and set `WEBHOOK_URL` and
+  `N8N_EDITOR_BASE_URL` to that address so n8n sends Google the same one.
 
-  Running n8n somewhere other than localhost? The URI is
-  `https://<your-n8n-url>/rest/oauth2-credential/callback`, it must be real HTTPS,
-  and n8n needs `WEBHOOK_URL` and `N8N_EDITOR_BASE_URL` set to that host or it will
-  hand Google the wrong callback.
+Leave **Authorized JavaScript origins** empty, read and accept the user data policy, and click **Continue**.
 
-Create it, then copy the **Client ID** and **Client secret**. You can reopen them
-later, so don't panic if you close the dialog.
+Copy the **Client ID** and **Client secret** before you close the next window. Google doesn't show the
+secret again. Keep both out of this repo.
 
-## 5. Connect it in n8n
+## 2. Check the two APIs
 
-In n8n: **Credentials → Add credential → Google Sheets OAuth2 API**.
+In the same project, open **APIs & Services > Library** and make sure that these are enabled:
 
-- The dialog shows an **OAuth Redirect URL** at the top. Confirm it matches what you
-  pasted in step 4 — if it doesn't, copy n8n's version into Google Cloud instead of
-  trusting this document.
-- Paste the Client ID and Client secret.
-- Click **Sign in with Google**, pick your account.
-- You'll get a **"Google hasn't verified this app"** warning. That's expected for a
-  personal app. **Advanced → Go to n8n job tracker (unsafe)** → Allow.
+- **Google Sheets API**, which reads and writes the rows.
+- **Google Drive API**, which n8n needs to list your spreadsheets.
 
-Credential should now show as connected. Assign it to both Sheets nodes in the
-workflow.
+## 3. Connect it in n8n
 
-## 6. Publish the app — the step that stops it breaking weekly
+Open **Credentials > Add credential > Google Sheets OAuth2 API**.
 
-Back in **OAuth consent screen**, find **Publishing status**.
+1. Check that the **OAuth Redirect URL** n8n shows matches the one from step 1. If it doesn't, copy
+   n8n's version into Google Cloud.
+2. Paste the Client ID and Client secret.
+3. Click **Sign in with Google** and pick the account that created the app. You won't see an
+   "unverified app" warning.
 
-If it says **Testing**, click **Publish app** and confirm. Status becomes
-*In production*.
+Choose the credential in both Sheets nodes of the workflow.
 
-You do **not** need Google verification for this. Unverified production apps still
-work — you'll keep seeing the "hasn't verified this app" screen on future sign-ins,
-and there's a 100-user cap that's irrelevant for a tool with one user. What changes
-is that refresh tokens stop expiring after 7 days.
+### Optional: let n8n open only its own files
 
-If you already connected the credential while in Testing, disconnect and re-sign-in
-after publishing so you get a non-expiring refresh token.
-
----
+By default, n8n asks for access to all your spreadsheets. To narrow that, turn on **Custom Scopes** in the
+credential and enter `https://www.googleapis.com/auth/drive.file`. n8n can then open only the files this app
+created, so n8n has to create the spreadsheet too. One you made by hand won't open. The run
+recorded in the README used this scope.
 
 ## When it doesn't work
 
 | Symptom | Cause |
 |---|---|
-| `redirect_uri_mismatch` | The URI in Google Cloud doesn't byte-match n8n's. Copy n8n's, don't retype it. Trailing slashes and `http` vs `https` both count. |
-| `access_blocked` / app not verified, no bypass | Your account isn't in **Test users** and the app is still in Testing. Add yourself, or publish. |
-| Credential connects, node can't see the sheet | Google Drive API not enabled (step 2). |
-| Worked for a week, now fails | Publishing status is still Testing. Step 6. |
-| `invalid_client` | Client ID or secret pasted with whitespace, or from a different project. |
-| Sheet found, rows don't appear | Not an auth problem — check tab names are exactly `applications` and `failures`, and that row 1 headers match the sample CSVs. |
+| `redirect_uri_mismatch` | The address in Google Cloud isn't exactly the one n8n shows. Copy n8n's instead of typing it. |
+| `client_user_mismatch` | You signed in with a different Google account from the one that created the app. |
+| `invalid_client` | The Client ID or secret has a space in it, or comes from another project. |
+| The credential connects, but the node can't list the spreadsheet | The Google Drive API is off (step 2). |
+| The credential connects, but the spreadsheet isn't found | You used `drive.file`, and another app or person made the spreadsheet. |
+| It worked for a week, then stopped | The app is an External one still in Testing. See below. |
+| The sheet opens, but rows don't appear | The tabs must be named `applications` and `failures`, and row 1 must match the sample CSVs. |
 
----
+## If one account isn't enough
 
-## The alternative, if this becomes a fight
+**Another account of your own:** repeat step 1 with that account. Each one gets its own app.
 
-A **service account** skips the consent screen and the sign-in flow entirely:
-create one under **Credentials → Create Credentials → Service account**, download
-its JSON key, then share your spreadsheet with the service account's email address
-the same way you'd share it with a colleague. In n8n, choose **Service Account**
-authentication on the Google credential and paste the key.
+**Other people:** they need an **External** app.
 
-No consent screen, no 7-day token expiry, no verification warning. The trade-off is
-that it's a separate identity — it can only touch files explicitly shared with it,
-which for one spreadsheet is arguably the better security posture anyway.
+- While the app is in **Testing**, only the test users you add can sign in, and each sign-in
+  expires after 7 days.
+- **Publish app** removes the 7-day limit. On 28 December 2026 the button stayed off until the app had its
+  Branding page filled in, and Google's
+  [help page](https://support.google.com/cloud/answer/15549049) requires a public home page, privacy policy and
+  terms of service.
+- An External app can't be switched to Personal mode, or the other way round. Create a new one instead.
 
----
+**No sign-in at all:** a service account skips it. Create one in Google Cloud, download its JSON key, and
+share the spreadsheet with the service account's email address. In n8n, choose **Service Account** on the
+Google credential. It can only reach files shared with it.
 
-## Worth noting for the Phase 4 comparison
+## For the Make and Zapier comparison
 
-This whole document exists because self-hosted n8n makes *you* the OAuth app. In
-Zapier and Make you click "Connect Google account" and it's done in fifteen seconds,
-because the platform owns a verified OAuth app and absorbs all of the above.
-
-That's a real trade-off, and it belongs in the comparison table as a row: the
-free-and-unlimited platform charges you in setup friction instead of invoices. Time
-this step and record the number.
+All of this is needed because self-hosted n8n makes you the owner of the Google app. Zapier and Make have
+their own, so there you only click to connect your account. Record the setup time as part of the comparison.
