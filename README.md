@@ -4,9 +4,9 @@ An n8n reference workflow for fetching a job posting, extracting fields with Gem
 validating the model's output, and appending a row to Google Sheets. Failures route
 to a separate sheet tab.
 
-Status: the fetch path has run inside n8n against live URLs, and the Gemini step has
-run on made-up postings. The Google Sheets append has not run, because no Google
-account is connected. Local code checks pass. Make and Zapier versions and a measured
+Status: on 28 December 2026 the whole workflow ran in n8n on one real job posting and
+wrote its row to a Google Sheet, and a page it couldn't read went to the failures tab.
+It isn't in regular use. Local code checks pass. Make and Zapier versions and a measured
 platform comparison are planned, not implemented.
 
 ## Workflow
@@ -73,8 +73,15 @@ resolved by freehire, a scrape fallback, a page with too little text, a 403 and 
 unreachable freehire service. Each took its intended branch. This was a partial
 workflow execution, not a successful application-row run.
 
-On 28 December 2026, a copy of this export ran in n8n 2.49.9 on four made-up postings,
-with a Gemini credential attached and pass-through stand-ins for the two Sheets nodes:
+On 28 December 2026, a copy of this export ran in n8n 2.49.9 with Gemini and Google Sheets
+connected. The posting was a real one on python.org, for a junior machine learning engineer:
+
+- Its row appeared in the `applications` tab. The title, salary range, remote status and
+  requirements matched the posting, and it scored 4 out of 10.
+- A made-up page that only loads with JavaScript became a row in the `failures` tab.
+
+Earlier that day, a copy ran on four made-up postings, with a Gemini credential attached
+and pass-through stand-ins for the two Sheets nodes:
 
 - `gemini-3.5-flash-lite` extracted three postings, and all passed **Validate**. One
   stated a salary, which was copied exactly. The others didn't, and the field stayed empty.
@@ -82,13 +89,10 @@ with a Gemini credential attached and pass-through stand-ins for the two Sheets 
 - The fourth page only loads with JavaScript. It became a failure row and never reached
   the model.
 
-No row was written to a sheet.
-
 ![Earlier workflow imported into n8n](n8n-canvas-import.png)
 
 The screenshot shows the earlier ten-node workflow before the freehire lookup.
-The current export contains thirteen nodes. Neither the import nor the runs above
-show that the Sheets mapping works in a complete run.
+The current export contains thirteen nodes.
 
 ## Limits
 
@@ -101,12 +105,12 @@ show that the Sheets mapping works in a complete run.
 - The fit score is rough. On 28 December 2026, small changes to the resume text moved one
   posting between 7 and 10, so read the reasoning and gaps beside it.
 - A failure in the final failure-log write still needs operator attention.
-- There is no evidence yet of a real posting going all the way to a Google Sheets row,
+- One real posting has gone all the way to a Google Sheets row. There is no evidence yet of
   sustained operation, measured savings, or a Make/Zapier comparison.
 
 ## Next steps
 
-Connect Google Sheets and record a complete run on a real posting. Then collect dated success/failure
+Run it on more real postings and collect dated success/failure
 counts, rejected model outputs, source-specific failures and account usage during
 real use. Build Make and Zapier versions only when ready to measure them against
 the same requirements.
