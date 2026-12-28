@@ -73,12 +73,13 @@ resolved by freehire, a scrape fallback, a page with too little text, a 403 and 
 unreachable freehire service. Each took its intended branch. This was a partial
 workflow execution, not a successful application-row run.
 
-On 28 December 2026, a copy of this export ran in n8n 2.49.9 on three made-up postings,
+On 28 December 2026, a copy of this export ran in n8n 2.49.9 on four made-up postings,
 with a Gemini credential attached and pass-through stand-ins for the two Sheets nodes:
 
-- `gemini-3.5-flash-lite` extracted two postings, and both passed **Validate**. One
-  stated a salary, which was copied exactly. The other didn't, and the field stayed empty.
-- The third page only loads with JavaScript. It became a failure row and never reached
+- `gemini-3.5-flash-lite` extracted three postings, and all passed **Validate**. One
+  stated a salary, which was copied exactly. The others didn't, and the field stayed empty.
+- A senior Kubernetes role the candidate doesn't fit scored 1 out of 10.
+- The fourth page only loads with JavaScript. It became a failure row and never reached
   the model.
 
 No row was written to a sheet.
@@ -97,6 +98,8 @@ show that the Sheets mapping works in a complete run.
   workflow does not check `closed_at`.
 - Extraction and fit judgments still require review. Schema validation cannot
   establish that every extracted statement is supported by the posting.
+- The fit score is rough. On 28 December 2026, small changes to the resume text moved one
+  posting between 7 and 10, so read the reasoning and gaps beside it.
 - A failure in the final failure-log write still needs operator attention.
 - There is no evidence yet of a real posting going all the way to a Google Sheets row,
   sustained operation, measured savings, or a Make/Zapier comparison.
